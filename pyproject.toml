@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "google-ads-spend-doctor"
+version = "1.0.0"
+description = "Offline auditor for a Google Ads search terms, keyword or campaign CSV export: zero-conversion spend ranked by waste, high cost per conversion, duplicate keywords, broad match waste, low quality scores, paused rows still spending, segment waste, tracking errors and a suggested negative keyword list"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+google-ads-spend-doctor = "google_ads_spend_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["google_ads_spend_doctor"]

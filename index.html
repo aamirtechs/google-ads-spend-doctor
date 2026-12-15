@@ -1,0 +1,1575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Ads Spend Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.checks{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}
+.checks label{margin:0;font-weight:400}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Google Ads Spend Doctor</h1><p>Audit a Google Ads search terms, keyword or campaign CSV export offline: zero-conversion spend ranked by waste, cost per conversion far above the account median, duplicate keywords bidding against themselves, broad match waste, low quality scores with real spend, paused rows still showing cost, and device or location segments with spend and no conversions, plus a suggested negative keyword list.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the Google Ads CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a Google Ads search terms, keyword or campaign CSV here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-format">Output <span class="hint">(--format)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option><option value="csv">CSV</option></select></div>
+<div><label for="opt-min-waste">Min waste <span class="hint">(--min-waste)</span></label><input type="text" id="opt-min-waste" value="50"></div>
+<div><label for="opt-min-clicks">Min clicks <span class="hint">(--min-clicks)</span></label><input type="text" id="opt-min-clicks" value="10"></div>
+<div><label for="opt-target-cpa">Target CPA <span class="hint">(--target-cpa, blank = twice median)</span></label><input type="text" id="opt-target-cpa" placeholder="twice median"></div>
+<div><label for="opt-max">Max examples <span class="hint">(--max-examples)</span></label><input type="number" id="opt-max" step="1" value="3"></div>
+</div>
+<div class="checks">
+<label><input type="checkbox" id="opt-verbose"> Verbose</label>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button><button class="alt" id="download-negatives" type="button">Download negatives</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/google-ads-spend-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of google_ads_spend_doctor.py. No DOM access in this block.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+var PY_SPACE_RE = new RegExp("[" + PY_WS_CLASS + "]");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function cpLen(s) { return Array.from(String(s)).length; }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  return aa.length === bb.length ? 0 : (aa.length < bb.length ? -1 : 1);
+}
+var NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Zs}]/u;
+function hexPad(cp, w) { var h = cp.toString(16); while (h.length < w) h = "0" + h; return h; }
+function pyRepr(s) {
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (cp === 0x20 || !NON_PRINTABLE_RE.test(ch)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+// CSV parsing with CPython csv module semantics for a comma delimiter.
+function parseCsvRows(text) {
+  var rows = [], row = [], field = "";
+  var state = 0, skipLF = false, touched = false;
+  function endField() { row.push(field); field = ""; }
+  function endRow() {
+    if (!touched && row.length === 0 && field === "") rows.push([]);
+    else { endField(); rows.push(row); }
+    row = []; touched = false;
+  }
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (skipLF) { skipLF = false; if (ch === "\n") continue; }
+    if (state === 2) {
+      if (ch === '"') state = 3; else field += ch;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { field += '"'; state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") { endField(); state = 0; touched = true; continue; }
+    if (ch === "\r" || ch === "\n") {
+      endRow(); state = 0;
+      if (ch === "\r") skipLF = true;
+      continue;
+    }
+    if (state === 0 && ch === '"') { state = 2; touched = true; continue; }
+    field += ch; state = 1; touched = true;
+  }
+  if (state !== 0 || row.length > 0 || field !== "") endRow();
+  return rows;
+}
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null || value === undefined) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  var keys = Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(value[k], ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+// Unicode decimal digit blocks: [first code point, value of first].
+var ND_BLOCKS = [[48, 0], [1632, 0], [1776, 0], [1984, 0], [2406, 0], [2534, 0], [2662, 0], [2790, 0], [2918, 0], [3046, 0], [3174, 0], [3302, 0], [3430, 0], [3558, 0], [3664, 0], [3792, 0], [3872, 0], [4160, 0], [4240, 0], [6112, 0], [6160, 0], [6470, 0], [6608, 0], [6784, 0], [6800, 0], [6992, 0], [7088, 0], [7232, 0], [7248, 0], [42528, 0], [43216, 0], [43264, 0], [43472, 0], [43504, 0], [43600, 0], [44016, 0], [65296, 0], [66720, 0], [68912, 0], [69734, 0], [69872, 0], [69942, 0], [70096, 0], [70384, 0], [70736, 0], [70864, 0], [71248, 0], [71360, 0], [71472, 0], [71904, 0], [72016, 0], [72784, 0], [73040, 0], [73120, 0], [73552, 0], [92768, 0], [92864, 0], [93008, 0], [120782, 0], [120792, 0], [120802, 0], [120812, 0], [120822, 0], [123200, 0], [123632, 0], [124144, 0], [125264, 0], [130032, 0]];
+function digitValue(ch) {
+  var cp = ch.codePointAt(0);
+  for (var i = 0; i < ND_BLOCKS.length; i++) {
+    if (cp >= ND_BLOCKS[i][0] && cp < ND_BLOCKS[i][0] + 10) return cp - ND_BLOCKS[i][0];
+  }
+  return null;
+}
+function normalizeDigitsWs(s) {
+  var out = "";
+  for (const ch of String(s)) {
+    var v = digitValue(ch);
+    if (v !== null) out += String(v);
+    else if (PY_SPACE_RE.test(ch)) out += " ";
+    else out += ch;
+  }
+  return out;
+}
+function UsageError(message) { var e = new Error(message); e.isUsageError = true; return e; }
+
+// Decimal subset: {neg, coeff: BigInt, exp} or
+// {special: "inf"|"nan"|"snan", neg, payload}. Arithmetic follows the
+// Python default context: precision 28, ROUND_HALF_EVEN.
+function decZero(exp, neg) { return { neg: !!neg, coeff: 0n, exp: exp || 0 }; }
+function decIsZero(d) { return !d.special && d.coeff === 0n; }
+function decAdjusted(d) {
+  if (decIsZero(d)) return d.exp;
+  return d.exp + d.coeff.toString().length - 1;
+}
+function parseDecimalPy(text) {
+  var t = normalizeDigitsWs(pyStrip(String(text))).replace(/_/g, "");
+  var m = /^([+-]?)(inf(?:inity)?|(s?)nan(\d*))$/i.exec(t);
+  if (m) {
+    if (m[3] !== undefined) {
+      return { special: m[3] ? "snan" : "nan", neg: m[1] === "-",
+               payload: m[4] || "" };
+    }
+    return { special: "inf", neg: m[1] === "-" };
+  }
+  m = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(t);
+  if (!m) return null;
+  var intPart = m[2] || "";
+  var fracPart = m[3] !== undefined ? m[3] : (m[4] || "");
+  var coeffStr = (intPart + fracPart).replace(/^0+/, "");
+  var expPart = 0;
+  if (m[5]) {
+    expPart = parseInt(m[5], 10);
+    if (expPart > 1000000000) expPart = 1000000000;
+    if (expPart < -1000000000) expPart = -1000000000;
+  }
+  return { neg: m[1] === "-",
+           coeff: coeffStr === "" ? 0n : BigInt(coeffStr),
+           exp: expPart - fracPart.length };
+}
+function decNormalize28(neg, coeff, exp) {
+  if (coeff === 0n) return { neg: neg, coeff: 0n, exp: exp };
+  var digits = coeff.toString();
+  if (digits.length <= 28) return { neg: neg, coeff: coeff, exp: exp };
+  var drop = digits.length - 28;
+  var kept = BigInt(digits.slice(0, 28));
+  var dropped = digits.slice(28);
+  var half = "5" + "0".repeat(drop - 1);
+  if (dropped > half || (dropped === half && kept % 2n === 1n)) kept += 1n;
+  exp += drop;
+  if (kept.toString().length > 28) { kept = kept / 10n; exp += 1; }
+  return { neg: neg, coeff: kept, exp: exp };
+}
+function decWithLowerExponent(d, desiredExp) {
+  // Value of d at a lower exponent under precision 28, expanding the
+  // coefficient with trailing zeros up to 28 significant digits.
+  var digits = d.coeff.toString().length;
+  var diff = d.exp - desiredExp;
+  if (digits + diff <= 28) {
+    return { neg: d.neg, coeff: d.coeff * (10n ** BigInt(diff)),
+             exp: desiredExp };
+  }
+  if (digits < 28) {
+    return { neg: d.neg,
+             coeff: d.coeff * (10n ** BigInt(28 - digits)),
+             exp: d.exp - (28 - digits) };
+  }
+  return decNormalize28(d.neg, d.coeff, d.exp);
+}
+function decNeg(d) {
+  if (d.special) return { special: d.special, neg: !d.neg,
+                          payload: d.payload || "" };
+  return { neg: !d.neg, coeff: d.coeff, exp: d.exp };
+}
+function decAbs(d) {
+  if (d.special) return { special: d.special, neg: false,
+                          payload: d.payload || "" };
+  return { neg: false, coeff: d.coeff, exp: d.exp };
+}
+function decAdd(a, b) {
+  if (a.special === "snan" || b.special === "snan")
+    throw new Error("InvalidOperation");
+  if (a.special === "nan" || b.special === "nan")
+    return { special: "nan", neg: false, payload: "" };
+  if (a.special === "inf" || b.special === "inf") {
+    if (a.special === "inf" && b.special === "inf" && a.neg !== b.neg)
+      return { special: "nan", neg: false, payload: "" };
+    var inf = a.special === "inf" ? a : b;
+    return { special: "inf", neg: inf.neg };
+  }
+  if (decIsZero(a) && decIsZero(b)) {
+    return decZero(Math.min(a.exp, b.exp), a.neg && b.neg);
+  }
+  if (decIsZero(a)) {
+    return a.exp < b.exp ? decWithLowerExponent(b, a.exp)
+                         : decNormalize28(b.neg, b.coeff, b.exp);
+  }
+  if (decIsZero(b)) {
+    return b.exp < a.exp ? decWithLowerExponent(a, b.exp)
+                         : decNormalize28(a.neg, a.coeff, a.exp);
+  }
+  var adjDiff = decAdjusted(a) - decAdjusted(b);
+  if (adjDiff > 35) return decWithLowerExponent(a, Math.min(a.exp, b.exp));
+  if (adjDiff < -35) return decWithLowerExponent(b, Math.min(a.exp, b.exp));
+  var exp = Math.min(a.exp, b.exp);
+  var va = a.coeff * (10n ** BigInt(a.exp - exp));
+  var vb = b.coeff * (10n ** BigInt(b.exp - exp));
+  var sum = (a.neg ? -va : va) + (b.neg ? -vb : vb);
+  if (sum === 0n) return decZero(exp, false);
+  return decNormalize28(sum < 0n, sum < 0n ? -sum : sum, exp);
+}
+function decSub(a, b) { return decAdd(a, decNeg(b)); }
+function decMul100(a) {
+  if (a.special) return a;
+  return decNormalize28(a.neg, a.coeff * 100n, a.exp);
+}
+function decCmp(a, b) {
+  if (a.special === "nan" || a.special === "snan" ||
+      b.special === "nan" || b.special === "snan")
+    throw new Error("InvalidOperation");
+  if (a.special === "inf" || b.special === "inf") {
+    if (a.special === "inf" && b.special === "inf")
+      return a.neg === b.neg ? 0 : (a.neg ? -1 : 1);
+    if (a.special === "inf") return a.neg ? -1 : 1;
+    return b.neg ? 1 : -1;
+  }
+  var sa = decIsZero(a) ? 0 : (a.neg ? -1 : 1);
+  var sb = decIsZero(b) ? 0 : (b.neg ? -1 : 1);
+  if (sa !== sb) return sa < sb ? -1 : 1;
+  if (sa === 0) return 0;
+  var aa = decAdjusted(a), ab = decAdjusted(b);
+  var cmp;
+  if (aa !== ab) cmp = aa < ab ? -1 : 1;
+  else {
+    var ca = a.coeff.toString(), cb = b.coeff.toString();
+    var n = Math.max(ca.length, cb.length);
+    ca = ca.padEnd(n, "0"); cb = cb.padEnd(n, "0");
+    cmp = ca === cb ? 0 : (ca < cb ? -1 : 1);
+  }
+  return sa < 0 ? -cmp : cmp;
+}
+function decDiv28(a, b) {
+  // a / b rounded to 28 significant digits, half even. b is nonzero
+  // at every call site in this tool.
+  if (decIsZero(a)) return decZero(a.exp - b.exp, a.neg !== b.neg);
+  var neg = a.neg !== b.neg;
+  var num = a.coeff, den = b.coeff;
+  var baseExp = a.exp - b.exp;
+  var scale = 28 - (num.toString().length - den.toString().length);
+  var q = 0n;
+  for (var tries = 0; tries < 6; tries++) {
+    var bigNum, bigDen;
+    if (scale >= 0) { bigNum = num * (10n ** BigInt(scale)); bigDen = den; }
+    else { bigNum = num; bigDen = den * (10n ** BigInt(-scale)); }
+    q = bigNum / bigDen;
+    var r = bigNum % bigDen;
+    var twice = r * 2n;
+    if (twice > bigDen || (twice === bigDen && q % 2n === 1n)) q += 1n;
+    var dl = q.toString().length;
+    if (dl === 28) break;
+    if (dl === 29 && q === 10n ** 28n) { q = q / 10n; scale -= 1; break; }
+    scale += 28 - dl;
+  }
+  return { neg: neg, coeff: q, exp: baseExp - scale };
+}
+function decQuantize(a, targetExp) {
+  if (a.special) throw new Error("InvalidOperation");
+  if (decIsZero(a)) return decZero(targetExp, a.neg);
+  var digits = a.coeff.toString();
+  var coeff;
+  if (a.exp >= targetExp) {
+    var shift = a.exp - targetExp;
+    if (digits.length + shift > 28) throw new Error("InvalidOperation");
+    coeff = a.coeff * (10n ** BigInt(shift));
+  } else {
+    var drop = targetExp - a.exp;
+    if (drop > digits.length) {
+      coeff = 0n;
+    } else if (drop === digits.length) {
+      var first = digits.charAt(0);
+      var rest = digits.slice(1);
+      var restNonZero = /[1-9]/.test(rest);
+      coeff = (first > "5" || (first === "5" && restNonZero)) ? 1n : 0n;
+    } else {
+      var kept = BigInt(digits.slice(0, digits.length - drop));
+      var dropped = digits.slice(digits.length - drop);
+      var half = "5" + "0".repeat(drop - 1);
+      if (dropped > half || (dropped === half && kept % 2n === 1n))
+        kept += 1n;
+      coeff = kept;
+    }
+    if (coeff.toString().length > 28) throw new Error("InvalidOperation");
+  }
+  return { neg: a.neg, coeff: coeff, exp: targetExp };
+}
+function decFormatF(d) {
+  if (d.special === "inf") return (d.neg ? "-" : "") + "Infinity";
+  if (d.special === "nan")
+    return (d.neg ? "-" : "") + "NaN" + (d.payload || "");
+  if (d.special === "snan")
+    return (d.neg ? "-" : "") + "sNaN" + (d.payload || "");
+  var digits = d.coeff.toString();
+  var sign = d.neg ? "-" : "";
+  if (d.exp >= 0) return sign + digits + "0".repeat(d.exp);
+  var point = digits.length + d.exp;
+  if (point > 0)
+    return sign + digits.slice(0, point) + "." + digits.slice(point);
+  return sign + "0." + "0".repeat(-point) + digits;
+}
+function decOrZero(v) {
+  // Python: value or Decimal(0), so None and any zero become Decimal(0).
+  return (v === null || v === undefined || decIsZero(v)) ? decZero(0) : v;
+}
+function sumDec(values, start) {
+  var acc, i;
+  if (start === undefined) {
+    if (!values.length) return decZero(0);
+    acc = values[0]; i = 1;
+  } else {
+    acc = start; i = 0;
+  }
+  for (; i < values.length; i++) acc = decAdd(acc, values[i]);
+  return acc;
+}
+
+function decMul(a, b) {
+  if (a.special === "snan" || b.special === "snan")
+    throw new Error("InvalidOperation");
+  if (a.special === "nan" || b.special === "nan")
+    return { special: "nan", neg: false, payload: "" };
+  if (a.special === "inf" || b.special === "inf") {
+    var other = a.special === "inf" ? b : a;
+    if (!other.special && decIsZero(other))
+      return { special: "nan", neg: false, payload: "" };
+    return { special: "inf", neg: a.neg !== b.neg };
+  }
+  return decNormalize28(a.neg !== b.neg, a.coeff * b.coeff,
+                        a.exp + b.exp);
+}
+function decDiv(a, b) {
+  if (a.special === "snan" || b.special === "snan")
+    throw new Error("InvalidOperation");
+  if (a.special === "nan" || b.special === "nan")
+    return { special: "nan", neg: false, payload: "" };
+  if (a.special === "inf" && b.special === "inf")
+    return { special: "nan", neg: false, payload: "" };
+  if (a.special === "inf")
+    return { special: "inf", neg: a.neg !== b.neg };
+  if (b.special === "inf")
+    return decZero(a.exp - 0, a.neg !== b.neg);
+  if (decIsZero(b)) throw new Error("DivisionByZero");
+  return decDiv28(a, b);
+}
+function decFromBigInt(n) {
+  return { neg: n < 0n, coeff: n < 0n ? -n : n, exp: 0 };
+}
+function decEqZero(d) { return !d.special && d.coeff === 0n; }
+function decNeZero(d) { return !!d.special || d.coeff !== 0n; }
+function decGtZero(d) { return decCmp(d, decZero(0)) > 0; }
+function decGe(a, b) { return decCmp(a, b) >= 0; }
+function decGt(a, b) { return decCmp(a, b) > 0; }
+function decConst(text) { return parseDecimalPy(text); }
+
+var VERSION = "1.0.0";
+var FIELD_HEADERS = [
+  ["campaign", ["campaign", "campaign name"]],
+  ["ad_group", ["ad group", "adgroup", "ad group name"]],
+  ["keyword", ["keyword", "keyword text"]],
+  ["search_term", ["search term", "search terms",
+                   "matched search term"]],
+  ["match_type", ["match type", "keyword match type"]],
+  ["impressions", ["impressions", "impr", "impression"]],
+  ["clicks", ["clicks", "click"]],
+  ["cost", ["cost", "spend", "amount spent"]],
+  ["conversions", ["conversions", "conv", "conversion"]],
+  ["conversion_value", ["conversion value", "conv value",
+                        "conversions value", "revenue"]],
+  ["ctr", ["ctr", "click through rate"]],
+  ["avg_cpc", ["avg cpc", "average cpc", "cpc"]],
+  ["quality_score", ["quality score", "qual score", "qs"]],
+  ["status", ["status", "keyword status", "campaign status",
+              "ad group status", "search term status"]],
+  ["device", ["device"]],
+  ["location", ["location", "geographic location",
+                "country", "region"]]
+];
+var REQUIRED_FIELDS = ["clicks", "cost", "conversions"];
+var KNOWN_MATCH_TYPES = { broad: true, phrase: true, exact: true };
+var INACTIVE_STATUSES = {};
+["paused", "removed", "disabled", "ended", "inactive",
+ "campaign paused", "ad group paused", "keyword paused"]
+ .forEach(function (t) { INACTIVE_STATUSES[t] = true; });
+var CURRENCY_CHARS = ["$", "€", "£", "¥", "₹"];
+var TOTAL_RE = /^[Tt][Oo][Tt][Aa][Ll](?![\p{L}\p{M}\p{N}\p{Pc}_])/u;
+
+function gv(row, field) {
+  var v = row[field];
+  return v === undefined || v === null ? "" : v;
+}
+function collapseWs(s) {
+  return s.replace(new RegExp("[" + PY_WS_CLASS + "]+", "g"), " ");
+}
+function normalizeHeader(cell) {
+  var text = pyStrip(cell || "").toLowerCase();
+  text = text.replace(/\([^)]*\)/g, " ");
+  text = text.split("_").join(" ").split(".").join(" ");
+  return pyStrip(collapseWs(text));
+}
+function normalizeTerm(text) {
+  return collapseWs(pyStrip(text || "").toLowerCase());
+}
+function parseNumber(raw) {
+  var text = pyStrip(raw || "");
+  if (text === "" || text === "-" || text === "--")
+    return [null, false];
+  if (text.charAt(0) === "(" &&
+      text.charAt(text.length - 1) === ")")
+    text = "-" + pyStrip(text.slice(1, -1));
+  text = pyStrip(text.replace(/^[<>]+/, ""));
+  CURRENCY_CHARS.forEach(function (ch) {
+    text = text.split(ch).join("");
+  });
+  text = text.split(",").join("").split(" ").join("");
+  if (text.charAt(text.length - 1) === "%")
+    text = text.slice(0, -1);
+  var value = parseDecimalPy(text);
+  if (value === null) return [null, true];
+  return [value, false];
+}
+function parseCtr(raw) {
+  var text = pyStrip(raw || "");
+  if (text === "" || text === "-" || text === "--")
+    return [null, false];
+  var hasPercent = text.charAt(text.length - 1) === "%";
+  var parsed = parseNumber(text);
+  var value = parsed[0], err = parsed[1];
+  if (err || value === null) return [null, err];
+  if (!hasPercent && decGtZero(value) &&
+      decCmp(value, decConst("1")) < 0)
+    value = decMul100(value);
+  return [value, false];
+}
+function fmtMoney(value) {
+  if (value === null || value === undefined) return "";
+  return decFormatF(decQuantize(value, -2));
+}
+function fmtNum(value) {
+  if (value === null || value === undefined) return "";
+  return decFormatF(decQuantize(value, -2));
+}
+function fmtCount(value) {
+  if (value === null || value === undefined) return "";
+  if (value.special === "nan" || value.special === "snan")
+    return decFormatF(value);
+  var integral;
+  if (value.special === "inf") integral = true;
+  else if (value.exp >= 0) integral = true;
+  else integral = value.coeff % (10n ** BigInt(-value.exp)) === 0n;
+  if (integral) return decFormatF(decQuantize(value, 0));
+  var d = decNormalize28(value.neg, value.coeff, value.exp);
+  var coeff = d.coeff, exp = d.exp;
+  while (coeff !== 0n && coeff % 10n === 0n) {
+    coeff = coeff / 10n;
+    exp += 1;
+  }
+  return decFormatF({ neg: d.neg, coeff: coeff, exp: exp });
+}
+function medianDec(values) {
+  if (!values.length) return null;
+  var ordered = values.slice().sort(decCmp);
+  var mid = Math.floor(ordered.length / 2);
+  if (ordered.length % 2) return ordered[mid];
+  return decDiv(decAdd(ordered[mid - 1], ordered[mid]),
+                decConst("2"));
+}
+function rowLabel(row) {
+  var fields = ["search_term", "keyword", "campaign", "ad_group"];
+  for (var i = 0; i < fields.length; i++) {
+    var value = pyStrip(gv(row, fields[i]));
+    if (value) return value;
+  }
+  return "(row " + row._row + ")";
+}
+function canonicalMatchType(raw) {
+  var text = pyStrip(normalizeTerm(raw).split(" match").join(""));
+  return KNOWN_MATCH_TYPES[text] ? text : null;
+}
+function prepare(rows) {
+  rows.forEach(function (r) {
+    ["impressions", "clicks", "cost", "conversions",
+     "conversion_value", "avg_cpc", "quality_score"]
+    .forEach(function (field) {
+      var parsed = parseNumber(gv(r, field));
+      r["_" + field] = parsed[0];
+      r["_" + field + "_err"] = parsed[1];
+    });
+    var ctr = parseCtr(gv(r, "ctr"));
+    r._ctr = ctr[0];
+    r._ctr_err = ctr[1];
+    r._match_type = canonicalMatchType(gv(r, "match_type"));
+    ["impressions", "clicks", "cost", "conversions",
+     "conversion_value"].forEach(function (field) {
+      r["_" + field + "_z"] = r["_" + field] === null
+        ? decZero(0) : r["_" + field];
+    });
+  });
+}
+function sumField(rows, field) {
+  return sumDec(rows.map(function (r) { return r[field]; }),
+                decZero(0));
+}
+function negativeCandidates(rows, minWaste) {
+  var hasSearchTerms = rows.some(function (r) {
+    return pyStrip(gv(r, "search_term")) !== "";
+  });
+  var field = hasSearchTerms ? "search_term" : "keyword";
+  var grouped = new Map();
+  rows.forEach(function (r) {
+    var term = pyStrip(gv(r, field));
+    if (!term || decGtZero(r._conversions_z)) return;
+    var key = normalizeTerm(term);
+    if (!grouped.has(key)) {
+      grouped.set(key, { term: term, cost: decZero(0),
+                         clicks: decZero(0),
+                         impressions: decZero(0),
+                         campaigns: new Set(),
+                         ad_groups: new Set() });
+    }
+    var entry = grouped.get(key);
+    entry.cost = decAdd(entry.cost, r._cost_z);
+    entry.clicks = decAdd(entry.clicks, r._clicks_z);
+    entry.impressions = decAdd(entry.impressions,
+                               r._impressions_z);
+    if (pyStrip(gv(r, "campaign")))
+      entry.campaigns.add(pyStrip(gv(r, "campaign")));
+    if (pyStrip(gv(r, "ad_group")))
+      entry.ad_groups.add(pyStrip(gv(r, "ad_group")));
+  });
+  var result = Array.from(grouped.values()).filter(function (e) {
+    return decGe(e.cost, minWaste);
+  });
+  result = result.map(function (e, i) { return [e, i]; })
+    .sort(function (a, b) {
+      var c = decCmp(b[0].cost, a[0].cost);
+      if (c !== 0) return c;
+      c = cmpPyStr(a[0].term.toLowerCase(),
+                   b[0].term.toLowerCase());
+      return c !== 0 ? c : a[1] - b[1];
+    }).map(function (pair) { return pair[0]; });
+  return result;
+}
+
+function audit(rows, opts) {
+  opts = opts || {};
+  var minWaste = opts.min_waste || decConst("50");
+  var minClicks = opts.min_clicks || decConst("10");
+  var targetCpa = opts.target_cpa === undefined
+    ? null : opts.target_cpa;
+  function hasCol(field) {
+    var v = opts["has_" + field + "_column"];
+    return v === undefined ? true : !!v;
+  }
+  var findings = [];
+  function add(sev, code, row, label, msg, fix) {
+    findings.push({ severity: sev, code: code, row: row,
+                    label: label, message: msg, fix: fix });
+  }
+  prepare(rows);
+  var totalCost = sumField(rows, "_cost_z");
+  var zeroConv = rows.filter(function (r) {
+    return decEqZero(r._conversions_z) && decGtZero(r._cost_z);
+  });
+  var zeroConvCost = sumField(zeroConv, "_cost_z");
+  var cpas = rows.filter(function (r) {
+    return decGtZero(r._conversions_z) && decGtZero(r._cost_z);
+  }).map(function (r) {
+    return decDiv(r._cost_z, r._conversions_z);
+  });
+  var medianCpa = medianDec(cpas);
+  var cpaThreshold = null, cpaBasis = "";
+  if (targetCpa !== null) {
+    cpaThreshold = targetCpa;
+    cpaBasis = "the --target-cpa of " + fmtMoney(cpaThreshold);
+  } else if (medianCpa !== null && cpas.length >= 3) {
+    cpaThreshold = decMul(medianCpa, decConst("2"));
+    cpaBasis = "twice the account median cost per " +
+      "conversion of " + fmtMoney(medianCpa);
+  }
+
+  rows.forEach(function (r) {
+    var row = r._row;
+    var label = rowLabel(r);
+    var impr = r._impressions_z;
+    var clicks = r._clicks_z;
+    var cost = r._cost_z;
+    var conv = r._conversions_z;
+    var convValue = r._conversion_value_z;
+
+    if (r._extra_cells) {
+      add("error", "bad_row", row, label,
+          "Row has " + r._extra_cells + " more cell(s) than the " +
+          "header; an unquoted comma has shifted the columns",
+          "Quote fields that contain commas, for example " +
+          "a location name, and re-export.");
+    }
+    ["impressions", "clicks", "cost", "conversions",
+     "conversion_value", "ctr", "avg_cpc", "quality_score"]
+    .forEach(function (field) {
+      if (r["_" + field + "_err"]) {
+        add("error", "invalid_number", row, label,
+            field.split("_").join(" ") + " value " +
+            pyRepr(pyStrip(gv(r, field))) +
+            " is not a number this tool can read",
+            "Export plain numbers. Currency symbols " +
+            "and thousands separators are fine, text " +
+            "is not.");
+      }
+    });
+    if (r._cost === null && !r._cost_err) {
+      add("warning", "missing_cost", row, label,
+          "Cost is blank, so this row is counted as " +
+          "zero spend",
+          "Write 0 for a genuinely free row; a blank " +
+          "cost hides whether money was spent.");
+    }
+    ["impressions", "clicks", "cost", "conversions"]
+    .forEach(function (field) {
+      var value = r["_" + field];
+      if (value !== null && decCmp(value, decZero(0)) < 0) {
+        add("error", "negative_value", row, label,
+            field + " is negative (" + fmtNum(value) +
+            "), which a Google Ads export should never contain",
+            "Check for a sign flip or a refund row " +
+            "merged into the export.");
+      }
+    });
+    if (decGtZero(cost) &&
+        !["search_term", "keyword", "campaign"].some(
+          function (f) { return pyStrip(gv(r, f)) !== ""; })) {
+      add("warning", "missing_label", row, label,
+          "Row spent " + fmtMoney(cost) + " but has no search " +
+          "term, keyword or campaign name",
+          "Without a label the spend cannot be traced " +
+          "back to anything in the account.");
+    }
+    if (decGtZero(clicks) && decEqZero(impr) &&
+        hasCol("impressions")) {
+      add("error", "clicks_without_impressions", row, label,
+          fmtCount(clicks) + " clicks with zero impressions",
+          "Clicks cannot happen without impressions. " +
+          "The export is corrupt, or impressions were " +
+          "filtered out of one column and not the other.");
+    } else if (decGt(clicks, impr) && decGtZero(impr)) {
+      add("error", "clicks_exceed_impressions", row, label,
+          fmtCount(clicks) + " clicks on " + fmtCount(impr) +
+          " impressions is a CTR over 100 percent",
+          "Check the date range and segment settings; " +
+          "the columns are not describing the same " +
+          "traffic.");
+    }
+    if (r._ctr !== null && decGt(r._ctr, decConst("100"))) {
+      add("error", "ctr_over_100", row, label,
+          "CTR is " + fmtNum(r._ctr) + " percent, which is " +
+          "impossible",
+          "The CTR column is corrupt or was pasted " +
+          "from another report. Re-export before " +
+          "trusting any rate in this file.");
+    } else if (r._ctr !== null && decGtZero(impr) &&
+               decCmp(clicks, impr) <= 0) {
+      var computed = decDiv(decMul100(clicks), impr);
+      if (decGt(decAbs(decSub(r._ctr, computed)),
+                decConst("0.5"))) {
+        add("warning", "ctr_mismatch", row, label,
+            "CTR says " + fmtNum(r._ctr) + " percent but " +
+            fmtCount(clicks) + " clicks on " + fmtCount(impr) +
+            " impressions is " + fmtNum(computed) + " percent",
+            "One of the three columns came from a " +
+            "different date range or segment.");
+      }
+    }
+    if (decGtZero(cost) && decEqZero(clicks)) {
+      add("error", "cost_without_clicks", row, label,
+          "Cost " + fmtMoney(cost) + " with zero clicks",
+          "Search spend needs clicks. Check for view " +
+          "through or impression based billing mixed " +
+          "into a search export, or a shifted column.");
+    }
+    if (decGtZero(conv) && decEqZero(clicks)) {
+      add("error", "conversions_without_clicks", row, label,
+          fmtCount(conv) + " conversions with zero clicks",
+          "A conversion with no click usually means " +
+          "broken or double fired tracking, or an " +
+          "imported offline conversion attributed to " +
+          "the wrong row.");
+    }
+    if (decGtZero(convValue) && decEqZero(conv) &&
+        hasCol("conversion_value")) {
+      add("warning", "conversion_value_without_conversions",
+          row, label,
+          "Conversion value " + fmtMoney(convValue) +
+          " with zero conversions",
+          "Value with no conversion count means the " +
+          "value and count columns use different " +
+          "attribution settings, or value is being " +
+          "sent without the conversion event.");
+    }
+    if (r._avg_cpc !== null && decGtZero(clicks) &&
+        decGtZero(cost)) {
+      var computedCpc = decDiv(cost, clicks);
+      var pctTol = decMul(computedCpc, decConst("0.05"));
+      var tolerance = decCmp(decConst("0.02"), pctTol) >= 0
+        ? decConst("0.02") : pctTol;
+      if (decGt(decAbs(decSub(r._avg_cpc, computedCpc)),
+                tolerance)) {
+        add("warning", "avg_cpc_mismatch", row, label,
+            "Avg. CPC says " + fmtMoney(r._avg_cpc) +
+            " but cost " + fmtMoney(cost) + " over " +
+            fmtCount(clicks) + " clicks is " +
+            fmtMoney(computedCpc),
+            "One of the columns came from a different " +
+            "date range or segment.");
+      }
+    }
+    if (decEqZero(conv) && decGe(cost, minWaste) &&
+        decGe(clicks, minClicks)) {
+      var share = decGtZero(totalCost)
+        ? decDiv(decMul100(cost), totalCost) : decZero(0);
+      add("error", "zero_conversion_spend", row, label,
+          "Spent " + fmtMoney(cost) + " on " +
+          fmtCount(clicks) + " clicks with zero conversions " +
+          "(" + fmtNum(share) + " percent of account spend " +
+          "in this file)",
+          "Pause it, cut the bid, or add it as a " +
+          "negative keyword if the intent is wrong. " +
+          "Check the landing page and conversion " +
+          "tracking before spending more.");
+    }
+    if (cpaThreshold !== null && decGtZero(conv) &&
+        decGtZero(cost)) {
+      var cpa = decDiv(cost, conv);
+      if (decGt(cpa, cpaThreshold)) {
+        add("warning", "high_cost_per_conversion", row, label,
+            "Cost per conversion " + fmtMoney(cpa) +
+            " is above " + cpaBasis + " (threshold " +
+            fmtMoney(cpaThreshold) + ")",
+            "Tighten match type, add negatives, or " +
+            "lower the bid. If the conversion value " +
+            "justifies it, set --target-cpa so the " +
+            "check uses your number.");
+      }
+    }
+    if (hasCol("match_type")) {
+      var rawMatch = pyStrip(gv(r, "match_type"));
+      if (rawMatch && r._match_type === null) {
+        add("warning", "unknown_match_type", row, label,
+            "Match type " + pyRepr(rawMatch) +
+            " is not broad, phrase or exact",
+            "Check for a renamed or mistyped match " +
+            "type before trusting match type splits.");
+      }
+    }
+    if (hasCol("quality_score")) {
+      var qs = r._quality_score;
+      if (qs !== null && decNeZero(qs)) {
+        if (decCmp(qs, decConst("1")) < 0 ||
+            decGt(qs, decConst("10"))) {
+          add("error", "quality_score_out_of_range", row, label,
+              "Quality score " + fmtCount(qs) +
+              " is outside the 1 to 10 range",
+              "The column is not a quality score, or " +
+              "it was scaled in a spreadsheet.");
+        } else if (decCmp(qs, decConst("4")) <= 0 &&
+                   decGe(cost, minWaste)) {
+          add("warning", "low_quality_score", row, label,
+              "Quality score " + fmtCount(qs) + " with " +
+              fmtMoney(cost) + " of spend",
+              "Low quality score means expensive " +
+              "clicks for weak relevance. Split the " +
+              "ad group, match the ad copy to the " +
+              "keyword, or pause it.");
+        }
+      }
+    }
+    if (hasCol("status")) {
+      var status = normalizeTerm(gv(r, "status"));
+      if (INACTIVE_STATUSES[status] && decGtZero(cost)) {
+        add("warning", "paused_with_cost", row, label,
+            "Status is " + status + " but the row still shows " +
+            fmtMoney(cost) + " of cost in this period",
+            "Either it was paused part way through " +
+            "the period, or something is still " +
+            "spending under a paused parent. Check " +
+            "the change history.");
+      }
+    }
+  });
+
+  if (hasCol("keyword") && hasCol("ad_group")) {
+    var groups = new Map();
+    rows.forEach(function (r) {
+      var keyword = normalizeTerm(gv(r, "keyword"));
+      if (keyword && r._match_type) {
+        var key = keyword + "\u0000" + r._match_type;
+        if (!groups.has(key))
+          groups.set(key, { keyword: keyword,
+                            match: r._match_type, members: [] });
+        groups.get(key).members.push(r);
+      }
+    });
+    Array.from(groups.values()).sort(function (a, b) {
+      var c = cmpPyStr(a.keyword, b.keyword);
+      return c !== 0 ? c : cmpPyStr(a.match, b.match);
+    }).forEach(function (g) {
+      var seen = new Set();
+      g.members.forEach(function (m) {
+        var ag = pyStrip(gv(m, "ad_group"));
+        if (ag) seen.add(ag);
+      });
+      var adGroups = Array.from(seen).sort(cmpPyStr);
+      if (adGroups.length > 1) {
+        var first = g.members[0];
+        add("warning", "duplicate_keyword", first._row,
+            rowLabel(first),
+            "Keyword " + pyRepr(g.keyword) + " (" + g.match +
+            ") runs in " + adGroups.length + " ad groups: " +
+            adGroups.join(", ") + ". The account competes " +
+            "with itself and splits its own history",
+            "Keep the copy in the ad group with the " +
+            "best conversion history and pause the " +
+            "rest, or split by intent with negatives " +
+            "between the ad groups.");
+      }
+    });
+  }
+
+  var broadWaste = sumField(zeroConv.filter(function (r) {
+    return r._match_type === "broad";
+  }), "_cost_z");
+  if (decGtZero(zeroConvCost) && decGe(broadWaste, minWaste) &&
+      decGe(decMul(broadWaste, decConst("2")), zeroConvCost)) {
+    var broadShare = decDiv(decMul100(broadWaste), zeroConvCost);
+    add("warning", "broad_match_waste", 0, "(account)",
+        "Broad match accounts for " + fmtMoney(broadWaste) +
+        " of the " + fmtMoney(zeroConvCost) + " spent " +
+        "with zero conversions (" + fmtNum(broadShare) +
+        " percent)",
+        "Harvest the converting search terms into exact " +
+        "match, add the rest as negatives, and consider " +
+        "phrase or exact for the worst ad groups.");
+  }
+
+  ["device", "location"].forEach(function (field) {
+    if (!hasCol(field)) return;
+    var segments = new Map();
+    rows.forEach(function (r) {
+      var value = pyStrip(gv(r, field));
+      if (value) {
+        if (!segments.has(value)) segments.set(value, []);
+        segments.get(value).push(r);
+      }
+    });
+    Array.from(segments.keys()).sort(cmpPyStr)
+    .forEach(function (value) {
+      var members = segments.get(value);
+      var segCost = sumField(members, "_cost_z");
+      var segConv = sumField(members, "_conversions_z");
+      if (decGe(segCost, minWaste) && decEqZero(segConv)) {
+        var cap = field.charAt(0).toUpperCase() + field.slice(1);
+        add("warning", "segment_no_conversions", 0,
+            field + ": " + value,
+            cap + " segment " + pyRepr(value) + " spent " +
+            fmtMoney(segCost) + " across " + members.length +
+            " row(s) with zero conversions",
+            "Apply a negative bid adjustment or " +
+            "exclude the segment, after checking the " +
+            "landing page works there.");
+      }
+    });
+  });
+
+  return findings;
+}
+
+function counterMostCommon(items) {
+  var counts = new Map();
+  items.forEach(function (item) {
+    counts.set(item, (counts.get(item) || 0) + 1);
+  });
+  return Array.from(counts.entries())
+    .sort(function (a, b) { return b[1] - a[1]; });
+}
+function counterObject(pairs) {
+  var obj = Object.create(null);
+  pairs.forEach(function (pair) { obj[pair[0]] = pair[1]; });
+  return obj;
+}
+function summarize(rows, findings, opts) {
+  opts = opts || {};
+  var minWaste = opts.min_waste || decConst("50");
+  var errors = findings.filter(function (f) {
+    return f.severity === "error";
+  });
+  var warnings = findings.filter(function (f) {
+    return f.severity === "warning";
+  });
+  var denom = Math.max(rows.length, 1);
+  var health = Math.max(0, 100 - Math.floor(
+    (100 * errors.length + 20 * warnings.length) / denom));
+  var totalCost = sumField(rows, "_cost_z");
+  var totalClicks = sumField(rows, "_clicks_z");
+  var totalImpr = sumField(rows, "_impressions_z");
+  var totalConv = sumField(rows, "_conversions_z");
+  var totalValue = sumField(rows, "_conversion_value_z");
+  var zeroConv = rows.map(function (r, i) { return [r, i]; })
+    .filter(function (pair) {
+      return decEqZero(pair[0]._conversions_z) &&
+             decGtZero(pair[0]._cost_z);
+    }).sort(function (a, b) {
+      var c = decCmp(b[0]._cost_z, a[0]._cost_z);
+      if (c !== 0) return c;
+      c = cmpPyStr(rowLabel(a[0]).toLowerCase(),
+                   rowLabel(b[0]).toLowerCase());
+      return c !== 0 ? c : a[1] - b[1];
+    }).map(function (pair) { return pair[0]; });
+  var wasted = sumField(zeroConv, "_cost_z");
+  var broadWaste = sumField(zeroConv.filter(function (r) {
+    return r._match_type === "broad";
+  }), "_cost_z");
+  var cpas = rows.filter(function (r) {
+    return decGtZero(r._conversions_z) && decGtZero(r._cost_z);
+  }).map(function (r) {
+    return decDiv(r._cost_z, r._conversions_z);
+  });
+  var medianCpa = medianDec(cpas);
+
+  var wastedRows = [];
+  var running = decZero(0);
+  zeroConv.slice(0, 10).forEach(function (r) {
+    running = decAdd(running, r._cost_z);
+    wastedRows.push({
+      label: rowLabel(r),
+      campaign: pyStrip(gv(r, "campaign")),
+      ad_group: pyStrip(gv(r, "ad_group")),
+      match_type: r._match_type || "",
+      cost: fmtMoney(r._cost_z),
+      clicks: fmtCount(r._clicks_z),
+      running_total: fmtMoney(running),
+      share_of_spend_percent: decGtZero(totalCost)
+        ? fmtNum(decDiv(decMul100(r._cost_z), totalCost))
+        : "0.00",
+      running_share_percent: decGtZero(totalCost)
+        ? fmtNum(decDiv(decMul100(running), totalCost))
+        : "0.00"
+    });
+  });
+
+  var negativeList = negativeCandidates(rows, minWaste)
+    .map(function (e) {
+      return {
+        term: e.term,
+        cost: fmtMoney(e.cost),
+        clicks: fmtCount(e.clicks),
+        impressions: fmtCount(e.impressions),
+        campaigns: Array.from(e.campaigns).sort(cmpPyStr),
+        ad_groups: Array.from(e.ad_groups).sort(cmpPyStr)
+      };
+    });
+
+  var perCampaign = [];
+  var hasCampaign = opts.has_campaign_column === undefined
+    ? true : !!opts.has_campaign_column;
+  if (hasCampaign) {
+    var byCampaign = new Map();
+    rows.forEach(function (r) {
+      var name = pyStrip(gv(r, "campaign"));
+      if (name) {
+        if (!byCampaign.has(name)) byCampaign.set(name, []);
+        byCampaign.get(name).push(r);
+      }
+    });
+    Array.from(byCampaign.keys()).sort(cmpPyStr)
+    .forEach(function (name) {
+      var members = byCampaign.get(name);
+      var cCost = sumField(members, "_cost_z");
+      var cWaste = sumField(members.filter(function (m) {
+        return decEqZero(m._conversions_z) &&
+               decGtZero(m._cost_z);
+      }), "_cost_z");
+      var cConv = sumField(members, "_conversions_z");
+      perCampaign.push({
+        campaign: name, rows: members.length,
+        cost: fmtMoney(cCost),
+        conversions: fmtCount(cConv),
+        zero_conversion_cost: fmtMoney(cWaste),
+        waste_share_percent: decGtZero(cCost)
+          ? fmtNum(decDiv(decMul100(cWaste), cCost)) : "0.00"
+      });
+    });
+  }
+
+  var segments = {};
+  ["device", "location"].forEach(function (field) {
+    if (!opts["has_" + field + "_column"]) return;
+    var byValue = new Map();
+    rows.forEach(function (r) {
+      var value = pyStrip(gv(r, field));
+      if (value) {
+        if (!byValue.has(value)) byValue.set(value, []);
+        byValue.get(value).push(r);
+      }
+    });
+    if (!byValue.size) return;
+    segments[field] = Array.from(byValue.keys()).sort(cmpPyStr)
+      .map(function (value) {
+        var members = byValue.get(value);
+        return {
+          value: value, rows: members.length,
+          cost: fmtMoney(sumField(members, "_cost_z")),
+          conversions: fmtCount(
+            sumField(members, "_conversions_z"))
+        };
+      });
+  });
+
+  var byCode = counterMostCommon(findings.map(function (f) {
+    return f.code;
+  }));
+  return {
+    rows: rows.length,
+    errors: errors.length, warnings: warnings.length,
+    health_score: health,
+    preamble_rows_skipped: opts.preamble_rows || 0,
+    total_rows_skipped: opts.total_rows || 0,
+    total_cost: fmtMoney(totalCost),
+    impressions: fmtCount(totalImpr),
+    clicks: fmtCount(totalClicks),
+    conversions: fmtCount(totalConv),
+    conversion_value: fmtMoney(totalValue),
+    ctr_percent: decGtZero(totalImpr)
+      ? fmtNum(decDiv(decMul100(totalClicks), totalImpr)) : null,
+    avg_cpc: decGtZero(totalClicks)
+      ? fmtMoney(decDiv(totalCost, totalClicks)) : null,
+    cost_per_conversion: decGtZero(totalConv)
+      ? fmtMoney(decDiv(totalCost, totalConv)) : null,
+    median_row_cpa: medianCpa !== null
+      ? fmtMoney(medianCpa) : null,
+    roas: decGtZero(totalCost)
+      ? fmtNum(decDiv(totalValue, totalCost)) : null,
+    zero_conversion_rows: zeroConv.length,
+    zero_conversion_cost: fmtMoney(wasted),
+    waste_share_percent: decGtZero(totalCost)
+      ? fmtNum(decDiv(decMul100(wasted), totalCost)) : "0.00",
+    broad_zero_conversion_cost: fmtMoney(broadWaste),
+    broad_waste_share_percent: decGtZero(wasted)
+      ? fmtNum(decDiv(decMul100(broadWaste), wasted)) : "0.00",
+    top_wasted_rows: wastedRows,
+    negative_candidates: negativeList,
+    per_campaign: perCampaign,
+    segments: segments,
+    findings_by_code: counterObject(byCode)
+  };
+}
+
+function renderText(summary, findings, opts) {
+  var lines = [];
+  lines.push("google-ads-spend-doctor " + VERSION);
+  lines.push("Rows: " + summary.rows);
+  lines.push("Health score: " + summary.health_score + "/100");
+  lines.push("Errors: " + summary.errors + "  Warnings: " +
+             summary.warnings);
+  if (summary.preamble_rows_skipped ||
+      summary.total_rows_skipped) {
+    lines.push("Skipped: " + summary.preamble_rows_skipped +
+               " preamble row(s) above the header, " +
+               summary.total_rows_skipped + " total row(s)");
+  }
+  lines.push("");
+  lines.push("Cost: " + summary.total_cost +
+             "  Impressions: " + summary.impressions +
+             "  Clicks: " + summary.clicks +
+             "  Conversions: " + summary.conversions +
+             "  Conversion value: " + summary.conversion_value);
+  var rates = [];
+  if (summary.ctr_percent !== null)
+    rates.push("CTR " + summary.ctr_percent + " percent");
+  if (summary.avg_cpc !== null)
+    rates.push("Avg. CPC " + summary.avg_cpc);
+  if (summary.cost_per_conversion !== null)
+    rates.push("Cost per conversion " +
+               summary.cost_per_conversion);
+  if (summary.median_row_cpa !== null)
+    rates.push("Median row CPA " + summary.median_row_cpa);
+  if (summary.roas !== null)
+    rates.push("ROAS " + summary.roas);
+  if (rates.length) lines.push(rates.join("  "));
+  lines.push("Zero-conversion spend: " +
+             summary.zero_conversion_cost + " across " +
+             summary.zero_conversion_rows + " row(s), " +
+             summary.waste_share_percent +
+             " percent of cost. Broad match share of " +
+             "that waste: " + summary.broad_waste_share_percent +
+             " percent");
+  if (summary.top_wasted_rows.length) {
+    lines.push("");
+    lines.push("Top zero-conversion rows by wasted cost:");
+    summary.top_wasted_rows.forEach(function (w) {
+      lines.push("  " + w.label + " cost " + w.cost +
+                 " clicks " + w.clicks + " running " +
+                 w.running_total + " (" +
+                 w.running_share_percent +
+                 " percent of spend)");
+    });
+  }
+  if (summary.negative_candidates.length) {
+    lines.push("");
+    lines.push("Suggested negative keywords " +
+               "(zero conversions, cost at or above " +
+               fmtMoney(opts.min_waste) + "):");
+    summary.negative_candidates.forEach(function (n) {
+      lines.push("  " + n.term + " cost " + n.cost +
+                 " clicks " + n.clicks);
+    });
+  }
+  if (summary.per_campaign.length) {
+    lines.push("");
+    lines.push("Per campaign:");
+    summary.per_campaign.forEach(function (c) {
+      lines.push("  " + c.campaign + " rows " + c.rows +
+                 " cost " + c.cost + " conversions " +
+                 c.conversions + " zero-conversion " +
+                 c.zero_conversion_cost + " (" +
+                 c.waste_share_percent + " percent)");
+    });
+  }
+  Object.keys(summary.segments).forEach(function (field) {
+    lines.push("");
+    lines.push("Per " + field + ":");
+    summary.segments[field].forEach(function (s) {
+      lines.push("  " + s.value + " rows " + s.rows +
+                 " cost " + s.cost + " conversions " +
+                 s.conversions);
+    });
+  });
+  if (findings.length) {
+    lines.push("");
+    lines.push("Top fixes:");
+    Object.keys(summary.findings_by_code).slice(0, 5)
+      .forEach(function (code) {
+        lines.push("  " + code + " x" +
+                   summary.findings_by_code[code]);
+      });
+    lines.push("");
+    lines.push("Findings:");
+    var grouped = new Map();
+    findings.forEach(function (f) {
+      var gkey = f.severity + "\u0000" + f.code;
+      if (!grouped.has(gkey))
+        grouped.set(gkey, { sev: f.severity, code: f.code,
+                            group: [] });
+      grouped.get(gkey).group.push(f);
+    });
+    Array.from(grouped.values()).sort(function (a, b) {
+      var ra = a.sev === "error" ? 0 : 1;
+      var rb = b.sev === "error" ? 0 : 1;
+      if (ra !== rb) return ra - rb;
+      if (a.group.length !== b.group.length)
+        return b.group.length - a.group.length;
+      return cmpPyStr(a.code, b.code);
+    }).forEach(function (g) {
+      lines.push("[" + g.sev.toUpperCase() + "] " + g.code +
+                 " x" + g.group.length);
+      var shown = opts.verbose ? g.group
+        : g.group.slice(0, opts.max_examples);
+      shown.forEach(function (f) {
+        var where = f.row ? "row " + f.row : "file";
+        lines.push("  " + where + " " + f.label + ": " +
+                   f.message);
+        lines.push("    fix: " + f.fix);
+      });
+      if (g.group.length > shown.length) {
+        lines.push("  ... and " +
+                   (g.group.length - shown.length) +
+                   " more (use --verbose)");
+      }
+    });
+  } else {
+    lines.push("");
+    lines.push("No findings. This export is spending clean.");
+  }
+  return lines.join("\n") + "\n";
+}
+function csvField(value) {
+  var s = String(value);
+  if (/[",\r\n]/.test(s))
+    return '"' + s.split('"').join('""') + '"';
+  return s;
+}
+function renderCsv(findings) {
+  var lines = [["severity", "code", "row", "label", "message",
+                "fix"].join(",")];
+  findings.forEach(function (f) {
+    lines.push([f.severity, f.code, f.row, f.label, f.message,
+                f.fix].map(csvField).join(","));
+  });
+  return lines.join("\r\n") + "\r\n";
+}
+function renderNegativesCsv(candidates) {
+  var lines = [["negative_keyword", "suggested_match_type",
+                "campaign", "ad_group", "cost", "clicks",
+                "impressions"].join(",")];
+  candidates.forEach(function (e) {
+    lines.push([e.term, "exact",
+                Array.from(e.campaigns).sort(cmpPyStr).join("; "),
+                Array.from(e.ad_groups).sort(cmpPyStr).join("; "),
+                fmtMoney(e.cost), fmtCount(e.clicks),
+                fmtCount(e.impressions)].map(csvField).join(","));
+  });
+  return lines.join("\r\n") + "\r\n";
+}
+function loadRows(inputText) {
+  var text = inputText.charCodeAt(0) === 0xFEFF
+    ? inputText.slice(1) : inputText;
+  var state = 0;
+  for (var ci = 0; ci < text.length; ci++) {
+    var ch = text[ci];
+    if (state === 2) {
+      if (ch === '"') state = 3;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { state = 2; continue; }
+      state = 1;
+    }
+    if (ch === "\r") {
+      if (ci + 1 < text.length && text[ci + 1] !== "\n")
+        throw UsageError("could not parse CSV: new-line " +
+          "character seen in unquoted field - do you need " +
+          "to open the file with newline=''?");
+      state = 0;
+      continue;
+    }
+    if (ch === "\n" || ch === ",") { state = 0; continue; }
+    if (state === 0 && ch === '"') { state = 2; continue; }
+    state = 1;
+  }
+  var records = parseCsvRows(text);
+  records.forEach(function (r) {
+    r.forEach(function (f) {
+      if (cpLen(f) > 131072)
+        throw UsageError("could not parse CSV: field larger " +
+          "than field limit (131072)");
+    });
+  });
+  var anyContent = records.some(function (cells) {
+    return cells.some(function (c) { return pyStrip(c) !== ""; });
+  });
+  if (!anyContent) throw UsageError("file is empty");
+  var headerIdx = null, colFor = {};
+  for (var idx = 0; idx < Math.min(records.length, 25); idx++) {
+    var lower = records[idx].map(normalizeHeader);
+    var candidate = {};
+    FIELD_HEADERS.forEach(function (pair) {
+      for (var i = 0; i < pair[1].length; i++) {
+        var pos = lower.indexOf(pair[1][i]);
+        if (pos >= 0) { candidate[pair[0]] = pos; break; }
+      }
+    });
+    var complete = REQUIRED_FIELDS.every(function (f) {
+      return f in candidate;
+    });
+    if (complete) {
+      headerIdx = idx;
+      colFor = candidate;
+      break;
+    }
+  }
+  if (headerIdx === null) {
+    throw UsageError("missing required column(s): " +
+      REQUIRED_FIELDS.join(", ") + ". This does not look " +
+      "like a Google Ads search terms, keyword or " +
+      "campaign export.");
+  }
+  var header = records[headerIdx].map(function (h) {
+    return pyStrip(h);
+  });
+  var preamble = 0;
+  for (var p = 0; p < headerIdx; p++) {
+    if (records[p].some(function (c) {
+      return pyStrip(c) !== "";
+    })) preamble += 1;
+  }
+  var rows = [], totalRows = 0;
+  for (var i = headerIdx + 1; i < records.length; i++) {
+    var cells = records[i];
+    if (!cells.some(function (c) { return pyStrip(c) !== ""; }))
+      continue;
+    var record = { _row: i + 1,
+                   _extra_cells: Math.max(
+                     0, cells.length - header.length) };
+    Object.keys(colFor).forEach(function (field) {
+      var col = colFor[field];
+      record[field] = col < cells.length ? cells[col] : "";
+    });
+    var isTotal = ["campaign", "ad_group", "keyword",
+                   "search_term"].some(function (f) {
+      return TOTAL_RE.test(pyStrip(gv(record, f)));
+    });
+    if (isTotal) {
+      totalRows += 1;
+      continue;
+    }
+    rows.push(record);
+  }
+  return { rows: rows, colFor: colFor, preamble: preamble,
+           totalRows: totalRows };
+}
+function pickOption(options, names) {
+  for (var i = 0; i < names.length; i++) {
+    if (options[names[i]] !== undefined) return options[names[i]];
+  }
+  return undefined;
+}
+function decOption(value, flag, defaultText) {
+  if (value === undefined || value === null || value === "")
+    return defaultText === null ? null
+                                : parseDecimalPy(defaultText);
+  var parsed = parseDecimalPy(String(value));
+  if (parsed === null) {
+    throw new Error("argument " + flag +
+      ": invalid Decimal value: " + pyRepr(String(value)));
+  }
+  return parsed;
+}
+function intOptionBig(value, flag, defaultValue) {
+  if (value === undefined || value === null || value === "")
+    return defaultValue;
+  var t = normalizeDigitsWs(pyStrip(String(value)));
+  if (!/^[+-]?\d(?:_?\d)*$/.test(t)) {
+    throw new Error("argument " + flag +
+      ": invalid int value: " + pyRepr(String(value)));
+  }
+  return BigInt(t.split("_").join(""));
+}
+// window.runTool(inputText, options): inputText is the Google Ads CSV.
+// Options mirror the CLI flags: format ("text", "json" or "csv"), json,
+// verbose, maxExamples, minWaste, minClicks and targetCpa (blank or
+// omitted targetCpa means twice the median). Snake case spellings of
+// the option names are accepted too. With negatives set to true the
+// suggested negative keyword CSV is returned instead of the report,
+// matching the CLI --negatives-out file. Fatal errors return a string
+// starting with "ERROR: ".
+window.runTool = function (inputText, options) {
+  options = options || {};
+  try {
+    var format = options.format || (options.json ? "json" : "text");
+    if (["text", "json", "csv"].indexOf(format) < 0) {
+      return "ERROR: argument --format: invalid choice: " +
+        pyRepr(String(format)) +
+        " (choose from 'text', 'json', 'csv')\n";
+    }
+    var minWaste = decOption(
+      pickOption(options, ["minWaste", "min_waste"]),
+      "--min-waste", "50");
+    var minClicks = decFromBigInt(intOptionBig(
+      pickOption(options, ["minClicks", "min_clicks"]),
+      "--min-clicks", 10n));
+    var targetCpa = decOption(
+      pickOption(options, ["targetCpa", "target_cpa"]),
+      "--target-cpa", null);
+    var maxBig = intOptionBig(
+      pickOption(options, ["maxExamples", "max_examples"]),
+      "--max-examples", 3n);
+    var maxExamples = maxBig < 0n ? 0 : Number(maxBig);
+    var loaded = loadRows(
+      inputText === undefined || inputText === null ? ""
+                                                    : String(inputText));
+    var opts = {
+      verbose: !!options.verbose,
+      max_examples: maxExamples,
+      min_waste: minWaste,
+      min_clicks: minClicks,
+      target_cpa: targetCpa,
+      preamble_rows: loaded.preamble,
+      total_rows: loaded.totalRows
+    };
+    FIELD_HEADERS.forEach(function (pair) {
+      opts["has_" + pair[0] + "_column"] = pair[0] in loaded.colFor;
+    });
+    var findings = audit(loaded.rows, opts);
+    var summary = summarize(loaded.rows, findings, opts);
+    if (options.negatives) {
+      return renderNegativesCsv(
+        negativeCandidates(loaded.rows, minWaste));
+    }
+    if (format === "json") {
+      return pyJson({
+        tool: "google-ads-spend-doctor", version: VERSION,
+        summary: summary,
+        findings: findings.map(function (f) {
+          return { severity: f.severity, code: f.code,
+                   row: f.row, label: f.label,
+                   message: f.message, fix: f.fix };
+        })
+      }, 0) + "\n";
+    }
+    if (format === "csv") return renderCsv(findings);
+    return renderText(summary, findings, opts);
+  } catch (e) {
+    return "ERROR: " + (e && e.message ? e.message : String(e)) +
+           "\n";
+  }
+};
+</script>
+<script>
+var SAMPLE = "Search terms report\n\"December 1, 2026 - December 14, 2026\"\nCampaign,Ad group,Keyword,Search term,Match type,Impr.,Clicks,CTR,Avg. CPC,Cost,Conversions,Conv. value,Quality Score,Status,Device\nShoes,Shoes A,running shoes,buy running shoes,Exact,1000,50,5.00%,2.00,100.00,5,500.00,8,Enabled,Mobile phones\nShoes,Shoes A,running shoes,free running shoes,Broad,2000,80,4.00%,1.50,120.00,0,0.00,3,Enabled,Mobile phones\nShoes,Shoes A,cheap sneakers,cheap sneakers near me,Broad,1500,60,4.00%,1.25,75.00,0,0.00,5,Enabled,Tablets\nShoes,Training,marathon training,marathon training plan,Phrase,800,40,5.00%,3.00,120.00,2,300.00,7,Enabled,Computers\nShoes,Shoes A,marathon shoes,marathon shoes,Exact,600,30,5.00%,2.00,60.00,3,450.00,9,Enabled,Computers\nShoes,Shoes B,running shoes,running shoes sale,Exact,500,25,5.00%,2.40,60.00,2,200.00,8,Enabled,Mobile phones\nShoes,Promo,old promo,old promo,Exact,100,10,10.00%,1.00,10.00,1,50.00,6,Paused,Computers\nShoes,Shoes A,mystery,mystery clicks,Exact,0,5,--,2.00,10.00,0,0.00,--,Enabled,Mobile phones\nShoes,Shoes A,broken ctr,broken ctr,Exact,100,10,150.00%,1.00,10.00,1,40.00,7,Enabled,Computers\nShoes,Shoes A,view cost,view cost,Exact,200,0,0.00%,--,25.00,0,0.00,6,Enabled,Computers\nShoes,Shoes A,tracking,tracking test,Exact,300,0,0.00%,--,0.00,2,100.00,7,Enabled,Mobile phones\nShoes,Shoes A,value only,value only,Exact,400,20,5.00%,1.00,20.00,0,80.00,7,Enabled,Computers\nShoes,Shoes A,fractional,fractional conversions,Exact,700,35,5.00%,2.00,70.00,0.5,90.00,8,Enabled,Mobile phones\nShoes,Shoes A,expensive,expensive shoes,Exact,900,45,5.00%,4.00,180.00,1,150.00,8,Enabled,Computers\nShoes,Premium,premium shoes,premium shoes,Exact,5000,250,5.00%,5.00,\"$1,250.00\",25,5000.00,9,Enabled,Computers\nShoes,Shoes A,shoe repair,shoe repair diy,Broad,1000,25,2.50%,2.00,50.00,0,0.00,6,Enabled,Computers\nShoes,Shoes A,shoe laces,shoe laces,Exact,200,8,4.00%,1.00,8.00,0,0.00,7,Enabled,Mobile phones\nShoes,Shoes A,socks,socks,Exact,100,5,5.00%,1.00,5.00,1,20.00,8,Enabled,Mobile phones,oops\nTotal,,,,,15400,698,,,\"$2,173.00\",43.5,6980.00,,,,\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var minWasteEl = document.getElementById("opt-min-waste");
+var minClicksEl = document.getElementById("opt-min-clicks");
+var targetCpaEl = document.getElementById("opt-target-cpa");
+var maxEl = document.getElementById("opt-max");
+var verboseEl = document.getElementById("opt-verbose");
+var lastReport = "";
+document.getElementById("file").addEventListener("change", function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    inputEl.value = String(reader.result || "");
+  };
+  reader.readAsText(f);
+});
+function currentOptions() {
+  return {
+    format: formatEl.value,
+    minWaste: minWasteEl.value,
+    minClicks: minClicksEl.value,
+    targetCpa: targetCpaEl.value === "" ? undefined : targetCpaEl.value,
+    maxExamples: maxEl.value,
+    verbose: verboseEl.checked
+  };
+}
+function runNow() {
+  try {
+    lastReport = window.runTool(inputEl.value, currentOptions());
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  formatEl.value = "text";
+  minWasteEl.value = "50";
+  minClicksEl.value = "10";
+  targetCpaEl.value = "";
+  maxEl.value = "3";
+  verboseEl.checked = false;
+}
+function downloadText(text, name) {
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  downloadText(text, formatEl.value === "json" ? "google-ads-spend-report.json" :
+    (formatEl.value === "csv" ? "google-ads-spend-report.csv" : "google-ads-spend-report.txt"));
+});
+document.getElementById("download-negatives").addEventListener("click", function () {
+  var options = currentOptions();
+  options.negatives = true;
+  downloadText(window.runTool(inputEl.value, options),
+               "google-ads-negative-keywords.csv");
+});
+loadSample();
+runNow();
+</script>
+</body>
+</html>

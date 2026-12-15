@@ -1,0 +1,22 @@
+Search terms report
+"December 1, 2026 - December 14, 2026"
+Campaign,Ad group,Keyword,Search term,Match type,Impr.,Clicks,CTR,Avg. CPC,Cost,Conversions,Conv. value,Quality Score,Status,Device
+Shoes,Shoes A,running shoes,buy running shoes,Exact,1000,50,5.00%,2.00,100.00,5,500.00,8,Enabled,Mobile phones
+Shoes,Shoes A,running shoes,free running shoes,Broad,2000,80,4.00%,1.50,120.00,0,0.00,3,Enabled,Mobile phones
+Shoes,Shoes A,cheap sneakers,cheap sneakers near me,Broad,1500,60,4.00%,1.25,75.00,0,0.00,5,Enabled,Tablets
+Shoes,Training,marathon training,marathon training plan,Phrase,800,40,5.00%,3.00,120.00,2,300.00,7,Enabled,Computers
+Shoes,Shoes A,marathon shoes,marathon shoes,Exact,600,30,5.00%,2.00,60.00,3,450.00,9,Enabled,Computers
+Shoes,Shoes B,running shoes,running shoes sale,Exact,500,25,5.00%,2.40,60.00,2,200.00,8,Enabled,Mobile phones
+Shoes,Promo,old promo,old promo,Exact,100,10,10.00%,1.00,10.00,1,50.00,6,Paused,Computers
+Shoes,Shoes A,mystery,mystery clicks,Exact,0,5,--,2.00,10.00,0,0.00,--,Enabled,Mobile phones
+Shoes,Shoes A,broken ctr,broken ctr,Exact,100,10,150.00%,1.00,10.00,1,40.00,7,Enabled,Computers
+Shoes,Shoes A,view cost,view cost,Exact,200,0,0.00%,--,25.00,0,0.00,6,Enabled,Computers
+Shoes,Shoes A,tracking,tracking test,Exact,300,0,0.00%,--,0.00,2,100.00,7,Enabled,Mobile phones
+Shoes,Shoes A,value only,value only,Exact,400,20,5.00%,1.00,20.00,0,80.00,7,Enabled,Computers
+Shoes,Shoes A,fractional,fractional conversions,Exact,700,35,5.00%,2.00,70.00,0.5,90.00,8,Enabled,Mobile phones
+Shoes,Shoes A,expensive,expensive shoes,Exact,900,45,5.00%,4.00,180.00,1,150.00,8,Enabled,Computers
+Shoes,Premium,premium shoes,premium shoes,Exact,5000,250,5.00%,5.00,"$1,250.00",25,5000.00,9,Enabled,Computers
+Shoes,Shoes A,shoe repair,shoe repair diy,Broad,1000,25,2.50%,2.00,50.00,0,0.00,6,Enabled,Computers
+Shoes,Shoes A,shoe laces,shoe laces,Exact,200,8,4.00%,1.00,8.00,0,0.00,7,Enabled,Mobile phones
+Shoes,Shoes A,socks,socks,Exact,100,5,5.00%,1.00,5.00,1,20.00,8,Enabled,Mobile phones,oops
+Total,,,,,15400,698,,,"$2,173.00",43.5,6980.00,,,,

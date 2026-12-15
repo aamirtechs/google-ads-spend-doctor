@@ -1,0 +1,6 @@
+Campaign,Ad group,Keyword,Search term,Match type,Impr.,Clicks,CTR,Avg. CPC,Cost,Conversions,Conv. value,Quality Score,Status,Device
+Shoes,Shoes A,alpha shoes,alpha shoes,Exact,1000,50,5.00%,2.00,100.00,5,500.00,8,Enabled,Mobile phones
+Shoes,Shoes B,alpha shoes,alpha shoes sale,Exact,600,30,5.00%,2.00,60.00,3,300.00,8,Enabled,Mobile phones
+Shoes,Shoes A,beta shoes,beta shoes,Phrase,800,40,5.00%,2.00,80.00,3.2,400.00,3,Enabled,Computers
+Shoes,Promo,gamma shoes,gamma shoes,Exact,300,15,5.00%,2.00,30.00,1,60.00,7,Paused,Computers
+Shoes,Shoes A,delta shoes,delta shoes,Exact,600,30,5.00%,4.00,120.00,1,100.00,8,Enabled,Mobile phones
