@@ -75,6 +75,14 @@ Google Ads UI export spellings too, for example
 `Avg. CPC`, `Conv. value`, `Quality Score` and
 `Cost (USD)`.
 
+For Google Ads Editor keyword exports, the reader also accepts
+`Keyword type`, `Criterion type` and `Type`. If the match type
+column is absent, it reads `[red shoes]` as exact, `"red shoes"`
+as phrase and `red shoes` as broad. The quotes for phrase match
+must be part of the cell value (written as `"""red shoes"""` in
+CSV). An explicit match type column takes precedence, even if a
+cell is blank. Include clicks, cost and conversions in the export.
+
 Two export quirks are handled and reported, never folded
 into the numbers silently. Title and date range rows
 above the real header are skipped and counted, and
@@ -307,7 +315,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-111 tests, zero dependencies. Samples live in
+115 tests, zero dependencies. Samples live in
 `samples/` and are covered by the test suite, so the
 numbers in this README cannot drift silently.
 

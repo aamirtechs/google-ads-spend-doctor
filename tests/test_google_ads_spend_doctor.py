@@ -96,6 +96,52 @@ class TestLoadingAndParsing(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(findings, [])
 
+    def test_editor_keywords_match_ui_findings(self):
+        header = ["Ad group", "Keyword text", "Clicks", "Cost",
+                  "Conversions"]
+        rows, findings, _ = audit_rows([
+            ["A", "[red shoes]", 20, 50, 1],
+            ["B", "[red shoes]", 20, 50, 1],
+            ["C", '"red shoes"', 20, 50, 1],
+            ["D", "blue shoes", 20, 100, 0],
+        ], header=header)
+        ui, expected, _ = audit_rows([
+            ["A", "red shoes", 20, 50, 1, "Exact"],
+            ["B", "red shoes", 20, 50, 1, "Exact"],
+            ["C", "red shoes", 20, 50, 1, "Phrase"],
+            ["D", "blue shoes", 20, 100, 0, "Broad"],
+        ], header=header + ["Match type"])
+        self.assertEqual([(r["keyword"], r["_match_type"]) for r in rows],
+                         [(r["keyword"], r["_match_type"]) for r in ui])
+        self.assertEqual([f.as_dict() for f in findings],
+                         [f.as_dict() for f in expected])
+        self.assertEqual(codes(findings).count("duplicate_keyword"), 1)
+        self.assertIn("broad_match_waste", codes(findings))
+
+    def test_editor_explicit_type_wins_even_when_blank(self):
+        for column in ("Match type", "Keyword type", "Criterion type", "Type"):
+            with self.subTest(column=column):
+                header = ["Keyword", column, "Clicks", "Cost", "Conversions"]
+                rows, _, _ = audit_rows([
+                    ["[red shoes]", "Phrase", 1, 2, 1],
+                    ['"blue shoes"', "", 1, 2, 1],
+                ], header=header)
+                self.assertEqual([r["_match_type"] for r in rows],
+                                 ["phrase", None])
+
+    def test_editor_does_not_infer_missing_or_partial_keywords(self):
+        rows, _, _ = audit_rows(
+            [[term, 1, 2, 1] for term in ("", "  ", "[broken", 'broken"', "[]")],
+            header=["Keyword", "Clicks", "Cost", "Conversions"])
+        self.assertTrue(all(r["_match_type"] is None for r in rows))
+
+    def test_campaign_type_is_not_a_keyword_match_type(self):
+        rows, findings, _ = audit_rows(
+            [["Shoes", "Search", 1, 2, 1]],
+            header=["Campaign", "Type", "Clicks", "Cost", "Conversions"])
+        self.assertIsNone(rows[0]["_match_type"])
+        self.assertNotIn("unknown_match_type", codes(findings))
+
     def test_cost_header_with_currency_note(self):
         header = ["campaign", "clicks", "Cost (USD)",
                   "conversions"]
