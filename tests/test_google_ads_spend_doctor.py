@@ -386,6 +386,43 @@ class TestZeroConversionWaste(unittest.TestCase):
         self.assertEqual(summary["health_score"], 100)
 
 
+class TestNgramWaste(unittest.TestCase):
+    def test_shared_word_across_small_search_terms(self):
+        path = write_csv([
+            ["Free red", "20", "1", "0"],
+            ["free-blue", "20", "2", "0.0"],
+            ["free FREE bag", "20", "3", "0"],
+            ["free extra", "90", "4", "0.5"],
+        ], header=["search_term", "cost", "clicks", "conversions"])
+        self.addCleanup(os.unlink, path)
+        code, out, _ = run_main([path, "--json", "--min-waste", "60"])
+        self.assertEqual(code, 0)
+        summary = json.loads(out)["summary"]
+        self.assertEqual(summary["ngram_waste"], [
+            {"word": "free", "cost": "60.00", "clicks": "6"}])
+        self.assertEqual(summary["negative_candidates"], [])
+        _, text, _ = run_main([path])
+        self.assertIn("  free cost 60.00 clicks 6", text)
+        _, out, _ = run_main([path, "--json", "--min-waste", "61"])
+        self.assertEqual(json.loads(out)["summary"]["ngram_waste"], [])
+
+    def test_only_explicit_zero_conversion_search_terms(self):
+        rows = [base_row(conversions=value)
+                for value in ("", "--", "bad", "-1", "1")]
+        rows.append(base_row(search_term="", conversions="0"))
+        loaded, findings, opts = audit_rows(rows)
+        summary = doc.summarize(loaded, findings, opts)
+        self.assertEqual(summary["ngram_waste"], [])
+
+    def test_short_words_and_cost_ties(self):
+        rows = [base_row(search_term="by café, zoo ²²²", conversions="0"),
+                base_row(search_term="zoo hat", conversions="0")]
+        loaded, findings, opts = audit_rows(rows)
+        summary = doc.summarize(loaded, findings, opts)
+        self.assertEqual([w["word"] for w in summary["ngram_waste"]],
+                         ["zoo", "café", "hat"])
+
+
 class TestNegatives(unittest.TestCase):
     def candidates(self, rows, min_waste=Decimal("50")):
         loaded, _, _ = audit_rows(rows)

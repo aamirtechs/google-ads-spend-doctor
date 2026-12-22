@@ -587,6 +587,25 @@ def audit(rows, opts=None):
     return findings
 
 
+def ngram_waste(rows, min_waste):
+    """Top words by zero-conversion cost, counting each row once per word."""
+    costs = defaultdict(Decimal)
+    clicks = defaultdict(Decimal)
+    for row in rows:
+        # A missing or malformed conversion count is not an explicit zero.
+        if row["_conversions"] != 0:
+            continue
+        term = normalize_term(row.get("search_term"))
+        letters = "".join(ch if ch.isalpha() else " " for ch in term)
+        for word in {word for word in letters.split() if len(word) >= 3}:
+            costs[word] += row["_cost_z"]
+            clicks[word] += row["_clicks_z"]
+    words = sorted((w for w in costs if costs[w] >= min_waste),
+                   key=lambda w: (-costs[w], w))
+    return [{"word": w, "cost": fmt_money(costs[w]),
+             "clicks": fmt_count(clicks[w])} for w in words[:10]]
+
+
 def summarize(rows, findings, opts=None):
     opts = dict(opts or {})
     opts.setdefault("min_waste", Decimal("50"))
@@ -731,6 +750,7 @@ def summarize(rows, findings, opts=None):
         else "0.00",
         "top_wasted_rows": wasted_rows,
         "negative_candidates": negative_list,
+        "ngram_waste": ngram_waste(zero_conv, opts["min_waste"]),
         "per_campaign": per_campaign,
         "segments": segments,
         "findings_by_code": dict(by_code.most_common()),
@@ -797,6 +817,14 @@ def render_text(summary, findings, opts):
         for n in summary["negative_candidates"]:
             lines.append("  %s cost %s clicks %s"
                          % (n["term"], n["cost"], n["clicks"]))
+    if summary["ngram_waste"]:
+        lines.append("")
+        lines.append("Top words in zero-conversion search terms "
+                     "(cost at or above %s):"
+                     % fmt_money(opts["min_waste"]))
+        for word in summary["ngram_waste"]:
+            lines.append("  %s cost %s clicks %s"
+                         % (word["word"], word["cost"], word["clicks"]))
     if summary["per_campaign"]:
         lines.append("")
         lines.append("Per campaign:")

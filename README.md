@@ -125,7 +125,7 @@ python3 google_ads_spend_doctor.py export.csv --json
 | `--check` | off | CI gate: exit 1 when any error is found |
 | `--strict` | off | Exit 1 on warnings as well as errors |
 | `--fail-on error\|warning\|never` | `error` | Fail level; `--strict` and `--check` override it |
-| `--min-waste COST` | `50` | Cost threshold for zero-conversion and segment findings and the negative list |
+| `--min-waste COST` | `50` | Cost threshold for zero-conversion and segment findings, the negative list and the word summary |
 | `--min-clicks CLICKS` | `10` | Minimum clicks before a zero-conversion row is an error |
 | `--target-cpa COST` | twice median | Flag rows whose cost per conversion is above this |
 | `--negatives-out FILE` | none | Write the suggested negative keyword list to this CSV file |
@@ -170,7 +170,7 @@ Suggested negative keywords (zero conversions, cost at or above 50.00):
   shoe repair diy cost 50.00 clicks 25
 ```
 
-Per campaign and per device breakdowns follow, then
+The word summary and campaign and device breakdowns follow, then
 every finding with its row, the search term or keyword,
 what is wrong, and a fix hint. The sample exits 1.
 
@@ -264,6 +264,20 @@ suggested exact match type, ready to review before
 uploading. Review it first: a term can be zero
 conversion in this window and still be the right traffic.
 
+### Words shared across search terms
+
+The text report and `summary.ngram_waste` in JSON list the
+top ten words by combined cost at or above `--min-waste`.
+Only search terms with positive cost and an explicit zero
+conversion count contribute. For example, three searches
+containing `free` at 20 each show `free` at 60 even though
+each search falls below the default threshold of 50.
+
+Words are case-insensitive runs of at least three letters.
+Each distinct word receives the row's cost and clicks once,
+so totals for different words can overlap. This summary does
+not affect findings, the health score or `--negatives-out`.
+
 ## Health score
 
 ```text
@@ -315,7 +329,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-115 tests, zero dependencies. Samples live in
+118 tests, zero dependencies. Samples live in
 `samples/` and are covered by the test suite, so the
 numbers in this README cannot drift silently.
 
