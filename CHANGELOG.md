@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Show the top words in zero-conversion search terms by
+  combined cost, with clicks, in text and JSON (`summary.ngram_waste`).
+
 ## 1.0.0 - 2026-12-15
 
 Initial release.
